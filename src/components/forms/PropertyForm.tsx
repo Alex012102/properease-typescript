@@ -1,12 +1,10 @@
-// /src/components/forms/AddPropertyForm.tsx
-
 import { useState } from "react";
 import { supabase } from "../../services/supabaseClient";
 import { useModal } from "../../store/ModalContext";
 import { uploadFiles, deleteFiles } from "../../lib/supabase/fileUpload";
 import type { UploadedFile } from "../../lib/supabase/fileUpload";
-import type { FormProps } from ".";
 import type { Property } from "../../types/propertyType";
+import Modal from "../Modal";
 import { X, ImagePlus } from "lucide-react";
 
 const PROPERTY_TYPES = [
@@ -17,9 +15,18 @@ const PROPERTY_TYPES = [
 
 const BUCKET = "property_images";
 
-export default function PropertyForm({ onSuccess, payload }: FormProps) {
+interface PropertyFormProps {
+  property?: Property;
+  onClose: () => void;
+  onSuccess: () => void;
+}
+
+export default function PropertyForm({
+  property,
+  onClose,
+  onSuccess,
+}: PropertyFormProps) {
   const { user } = useModal();
-  const property = payload as Property | undefined;
   const isEditing = !!property;
 
   const [name, setName] = useState(property?.name ?? "");
@@ -30,17 +37,12 @@ export default function PropertyForm({ onSuccess, payload }: FormProps) {
   const [propertyType, setPropertyType] = useState(
     property?.property_type ?? "",
   );
-
-  // Existing images from DB (edit mode) — removals are tracked separately
   const [existingImages, setExistingImages] = useState<UploadedFile[]>(
     property?.images ?? [],
   );
   const [removedPaths, setRemovedPaths] = useState<string[]>([]);
-
-  // New files staged for upload on submit
   const [stagedFiles, setStagedFiles] = useState<File[]>([]);
   const [previews, setPreviews] = useState<string[]>([]);
-
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -52,7 +54,6 @@ export default function PropertyForm({ onSuccess, payload }: FormProps) {
       ...prev,
       ...selected.map((f) => URL.createObjectURL(f)),
     ]);
-    // Reset input so the same file can be re-selected if removed
     e.target.value = "";
   };
 
@@ -70,14 +71,9 @@ export default function PropertyForm({ onSuccess, payload }: FormProps) {
   async function handleSubmit() {
     setLoading(true);
     setError(null);
-
     try {
-      // Delete removed images from storage
-      if (removedPaths.length) {
-        await deleteFiles(removedPaths, BUCKET);
-      }
+      if (removedPaths.length) await deleteFiles(removedPaths, BUCKET);
 
-      // Upload new images
       const newUploads = stagedFiles.length
         ? await uploadFiles(stagedFiles, BUCKET, user?.id)
         : [];
@@ -101,6 +97,7 @@ export default function PropertyForm({ onSuccess, payload }: FormProps) {
 
       if (dbError) throw new Error(dbError.message);
       onSuccess();
+      onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong");
     } finally {
@@ -108,130 +105,156 @@ export default function PropertyForm({ onSuccess, payload }: FormProps) {
     }
   }
 
+  const allImages = [
+    ...existingImages.map((img) => ({
+      src: img.url,
+      label: img.name,
+      existing: true as const,
+      ref: img,
+    })),
+    ...previews.map((src, i) => ({
+      src,
+      label: `preview-${i}`,
+      existing: false as const,
+      index: i,
+    })),
+  ];
+
   return (
-    <div className="flex flex-col gap-4">
-      {/* Image upload */}
-      <div className="flex flex-col gap-2">
-        <label className="text-sm font-medium">Images</label>
-
-        {/* Existing images (edit mode) */}
-        {existingImages.length > 0 && (
-          <div className="flex flex-wrap gap-2">
-            {existingImages.map((img) => (
-              <div key={img.path} className="relative w-20 h-20">
-                <img
-                  src={img.url}
-                  alt={img.name}
-                  className="w-full h-full object-cover rounded-lg"
-                />
-                <button
-                  type="button"
-                  onClick={() => removeExistingImage(img)}
-                  className="absolute -top-1.5 -right-1.5 bg-destructive text-white rounded-full p-0.5"
-                >
-                  <X className="w-3 h-3" />
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-
-        {/* Staged previews */}
-        {previews.length > 0 && (
-          <div className="flex flex-wrap gap-2">
-            {previews.map((src, i) => (
-              <div key={src} className="relative w-20 h-20">
-                <img
-                  src={src}
-                  alt={`preview-${i}`}
-                  className="w-full h-full object-cover rounded-lg opacity-80"
-                />
-                <button
-                  type="button"
-                  onClick={() => removeStagedFile(i)}
-                  className="absolute -top-1.5 -right-1.5 bg-destructive text-white rounded-full p-0.5"
-                >
-                  <X className="w-3 h-3" />
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-
-        {/* File input */}
-        <label className="flex items-center gap-2 cursor-pointer w-fit text-sm text-muted-foreground hover:text-foreground transition-colors">
-          <ImagePlus className="w-4 h-4" />
-          Add images
+    <Modal
+      title={isEditing ? "Edit Property" : "Add Property"}
+      description={
+        isEditing
+          ? "Update property details"
+          : "Add a new property under management"
+      }
+      onClose={onClose}
+    >
+      <div className="flex flex-col gap-5">
+        {/* Property Name */}
+        <div className="flex flex-col gap-1.5">
+          <p className="text-xs text-muted-foreground uppercase tracking-wide">
+            Property Name
+          </p>
           <input
-            type="file"
-            accept="image/*"
-            multiple
-            className="hidden"
-            onChange={handleFileSelect}
+            type="text"
+            placeholder="e.g. Sunset Apartments"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            className="w-full border border-border rounded-lg px-3 py-2 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-colors"
           />
-        </label>
-      </div>
-      <input
-        type="text"
-        placeholder="Property Name"
-        value={name}
-        onChange={(e) => setName(e.target.value)}
-        className="input"
-      />
-      <input
-        type="text"
-        placeholder="Address"
-        value={address}
-        onChange={(e) => setAddress(e.target.value)}
-        className="input"
-      />
-      <div className="grid grid-cols-2 gap-4">
-        <input
-          type="text"
-          placeholder="City"
-          value={city}
-          onChange={(e) => setCity(e.target.value)}
-          className="input"
-        />
-        <input
-          type="text"
-          placeholder="State"
-          value={state}
-          onChange={(e) => setState(e.target.value)}
-          className="input"
-        />
-      </div>
-      <input
-        type="text"
-        placeholder="Zip Code"
-        value={zip}
-        onChange={(e) => setZip(e.target.value)}
-        className="input"
-      />
-      <select
-        value={propertyType}
-        onChange={(e) => setPropertyType(e.target.value)}
-        className="w-full border border-border rounded-lg px-3 py-2 text-sm bg-white"
-      >
-        <option value="" disabled>
-          Select a type...
-        </option>
-        {PROPERTY_TYPES.map((opt) => (
-          <option key={opt.value} value={opt.value}>
-            {opt.label}
-          </option>
-        ))}
-      </select>
+        </div>
 
-      {error && <p className="text-sm text-destructive">{error}</p>}
+        {/* Address */}
+        <div className="flex flex-col gap-1.5">
+          <p className="text-xs text-muted-foreground uppercase tracking-wide">
+            Address
+          </p>
+          <input
+            type="text"
+            placeholder="Street address"
+            value={address}
+            onChange={(e) => setAddress(e.target.value)}
+            className="w-full border border-border rounded-lg px-3 py-2 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-colors"
+          />
+          <div className="grid grid-cols-3 gap-2 mt-1">
+            <input
+              type="text"
+              placeholder="City"
+              value={city}
+              onChange={(e) => setCity(e.target.value)}
+              className="w-full border border-border rounded-lg px-3 py-2 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-colors"
+            />
+            <input
+              type="text"
+              placeholder="State"
+              value={state}
+              onChange={(e) => setState(e.target.value)}
+              className="w-full border border-border rounded-lg px-3 py-2 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-colors"
+            />
+            <input
+              type="text"
+              placeholder="Zip"
+              value={zip}
+              onChange={(e) => setZip(e.target.value)}
+              className="w-full border border-border rounded-lg px-3 py-2 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-colors"
+            />
+          </div>
+        </div>
 
-      <button
-        onClick={handleSubmit}
-        disabled={loading || !name}
-        className="btn-primary"
-      >
-        {loading ? "Saving..." : isEditing ? "Save Changes" : "Add Property"}
-      </button>
-    </div>
+        {/* Property Type */}
+        <div className="flex flex-col gap-1.5">
+          <p className="text-xs text-muted-foreground uppercase tracking-wide">
+            Property Type
+          </p>
+          <select
+            value={propertyType}
+            onChange={(e) => setPropertyType(e.target.value)}
+            className="w-full border border-border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-colors"
+          >
+            <option value="" disabled>
+              Select a type...
+            </option>
+            {PROPERTY_TYPES.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {/* Images */}
+        <div className="flex flex-col gap-1.5">
+          <p className="text-xs text-muted-foreground uppercase tracking-wide">
+            Images
+          </p>
+          {allImages.length > 0 && (
+            <div className="flex flex-wrap gap-2 mb-1">
+              {allImages.map((img) => (
+                <div key={img.src} className="relative w-20 h-20">
+                  <img
+                    src={img.src}
+                    alt={img.label}
+                    className={`w-full h-full object-cover rounded-lg ${!img.existing ? "opacity-75" : ""}`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      img.existing
+                        ? removeExistingImage(img.ref)
+                        : removeStagedFile(img.index)
+                    }
+                    className="absolute -top-1.5 -right-1.5 bg-red-500 text-white rounded-full p-0.5"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+          <label className="flex items-center gap-2 cursor-pointer w-fit text-sm text-muted-foreground hover:text-foreground transition-colors">
+            <ImagePlus className="w-4 h-4" />
+            Add images
+            <input
+              type="file"
+              accept="image/*"
+              multiple
+              className="hidden"
+              onChange={handleFileSelect}
+            />
+          </label>
+        </div>
+
+        {error && <p className="text-sm text-red-500">{error}</p>}
+
+        <button
+          onClick={handleSubmit}
+          disabled={loading || !name}
+          className="w-full bg-primary text-white rounded-lg px-4 py-2 text-sm font-medium hover:opacity-90 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          {loading ? "Saving..." : isEditing ? "Save Changes" : "Add Property"}
+        </button>
+      </div>
+    </Modal>
   );
 }

@@ -1,12 +1,7 @@
-// /src/layouts/PortalLayout.tsx
-// Construction of portal view portal with collapsable navigation
-
 import { useState } from "react";
 import { NavLink, Outlet, Navigate } from "react-router-dom";
 import { useAuth } from "../store/AuthProvider";
 import { ModalContext } from "../store/ModalContext";
-import FormModal from "../components/FormModal";
-import type { ModalState } from "../store/ModalContext";
 import {
   landlordSidebar,
   tenantSidebar,
@@ -18,20 +13,11 @@ export default function PortalLayout() {
   const items = role === "landlord" ? landlordSidebar : tenantSidebar;
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [modal, setModal] = useState<ModalState | null>(null);
 
   if (!user) return <Navigate to="/login" />;
 
   return (
-    <ModalContext.Provider
-      value={{
-        user,
-        modal,
-        open: (key, payload, onSuccess) =>
-          setModal({ key, payload, onSuccess }),
-        close: () => setModal(null),
-      }}
-    >
+    <ModalContext.Provider value={{ user }}>
       <div className="flex h-screen overflow-hidden">
         {mobileOpen && (
           <div
@@ -96,7 +82,6 @@ export default function PortalLayout() {
           </main>
         </div>
       </div>
-      <FormModal />
     </ModalContext.Provider>
   );
 }

@@ -1,22 +1,21 @@
 import { useEffect, useState } from "react";
 import { supabase } from "../../../services/supabaseClient";
 import { useAuth } from "../../../store/AuthProvider";
-import { useModal } from "../../../store/ModalContext";
 import type { Property } from "../../../types/propertyType";
-import ConfirmationModal from "../../../components/ConfirmationModal";
+import PropertyForm from "../../../components/forms/PropertyForm";
 import PropertyDetailModal from "../../../components/PropertyDetailModal";
+import ConfirmationModal from "../../../components/ConfirmationModal";
 import StatusBadge from "../../../components/StatusBadge";
 import { Plus, MapPin, Bed, Bath, Maximize, Building2 } from "lucide-react";
 
+type ModalState = "add" | "edit" | "detail" | "delete" | null;
+
 export default function Properties() {
   const { user } = useAuth();
-  const { open } = useModal();
   const [properties, setProperties] = useState<Property[]>([]);
   const [loading, setLoading] = useState(true);
-  const [selectedProperty, setSelectedProperty] = useState<Property | null>(
-    null,
-  );
-  const [pendingDelete, setPendingDelete] = useState<Property | null>(null);
+  const [selected, setSelected] = useState<Property | null>(null);
+  const [modalState, setModalState] = useState<ModalState>(null);
 
   const fetchProperties = async () => {
     if (!user) return;
@@ -24,7 +23,6 @@ export default function Properties() {
       .from("properties")
       .select("*")
       .eq("landlord_id", user.id);
-
     if (error) console.error(error);
     else setProperties(data || []);
     setLoading(false);
@@ -34,24 +32,24 @@ export default function Properties() {
     fetchProperties();
   }, [user]);
 
+  const open = (state: ModalState, property?: Property) => {
+    setSelected(property ?? null);
+    setModalState(state);
+  };
+  const close = () => {
+    setSelected(null);
+    setModalState(null);
+  };
+
   const handleDelete = async () => {
-    if (!pendingDelete) return;
+    if (!selected) return;
     const { error } = await supabase
       .from("properties")
       .delete()
-      .eq("id", pendingDelete.id);
-
+      .eq("id", selected.id);
     if (error) return console.error(error);
-    setProperties((prev) => prev.filter((p) => p.id !== pendingDelete.id));
-    setPendingDelete(null);
-    setSelectedProperty(null);
-  };
-
-  const handleEdit = (property: Property) => {
-    setSelectedProperty(null);
-    open("editProperty", property, () => {
-      fetchProperties();
-    });
+    setProperties((prev) => prev.filter((p) => p.id !== selected.id));
+    close();
   };
 
   if (loading) return <div>Loading properties...</div>;
@@ -62,7 +60,7 @@ export default function Properties() {
         <h2 className="text-2xl font-bold">Your Properties</h2>
         <button
           className="flex p-2 px-3 items-center gap-1 text-white bg-primary rounded-xl cursor-pointer hover:shadow-lg transition-shadow duration-300"
-          onClick={() => open("addProperty", undefined, fetchProperties)}
+          onClick={() => open("add")}
         >
           <Plus size={20} /> Add Property
         </button>
@@ -75,7 +73,7 @@ export default function Properties() {
           {properties.map((property) => (
             <div
               key={property.id}
-              onClick={() => setSelectedProperty(property)}
+              onClick={() => open("detail", property)}
               className="bg-card rounded-xl border border-border overflow-hidden hover:shadow-lg transition-shadow duration-300 group cursor-pointer"
             >
               <div className="h-40 bg-muted relative overflow-hidden">
@@ -91,10 +89,9 @@ export default function Properties() {
                   </div>
                 )}
                 <div className="absolute top-3 right-3">
-                  <StatusBadge status={property.status ?? "Occupied"} />
+                  <StatusBadge status={property.status ?? "Vacant"} />
                 </div>
               </div>
-
               <div className="p-4">
                 <div className="flex items-start justify-between mb-2">
                   <div>
@@ -112,7 +109,6 @@ export default function Properties() {
                     </span>
                   </p>
                 </div>
-
                 <div className="flex items-center gap-4 mt-3 pt-3 border-t border-border text-xs text-muted-foreground">
                   {property.bedrooms != null && (
                     <span className="flex items-center gap-1">
@@ -141,20 +137,29 @@ export default function Properties() {
         </div>
       )}
 
-      {selectedProperty && (
-        <PropertyDetailModal
-          property={selectedProperty}
-          onClose={() => setSelectedProperty(null)}
-          onEdit={() => handleEdit(selectedProperty)}
-          onDelete={() => setPendingDelete(selectedProperty)}
+      {modalState === "add" && (
+        <PropertyForm onClose={close} onSuccess={fetchProperties} />
+      )}
+      {modalState === "edit" && selected && (
+        <PropertyForm
+          property={selected}
+          onClose={close}
+          onSuccess={fetchProperties}
         />
       )}
-
-      {pendingDelete && (
+      {modalState === "detail" && selected && (
+        <PropertyDetailModal
+          property={selected}
+          onClose={close}
+          onEdit={() => open("edit", selected)}
+          onDelete={() => open("delete", selected)}
+        />
+      )}
+      {modalState === "delete" && selected && (
         <ConfirmationModal
-          message={`"${pendingDelete.name}" will be permanently deleted.`}
+          message={`"${selected.name}" will be permanently deleted.`}
           onConfirm={handleDelete}
-          onCancel={() => setPendingDelete(null)}
+          onCancel={() => open("detail", selected)}
         />
       )}
     </div>
